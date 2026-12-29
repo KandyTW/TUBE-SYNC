@@ -1,0 +1,130 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TUBE-SYNC</title>
+<style>
+*{box-sizing:border-box;margin:0}body{background:#17191d;color:#cdd0d4;font:12px Inter,Segoe UI,sans-serif}
+#app{width:1074px;background:#1f2227}.row{display:flex;align-items:center;gap:10px}
+header,#urlbar{padding:9px 14px;border-bottom:1px solid #33373e}h1{font-size:15px;color:#fff}.sp{flex:1}
+.box{border:1px solid #3a3f47;border-radius:6px;background:#262a30;padding:6px 10px}
+button,select{font:inherit;color:inherit;border:1px solid #3a3f47;border-radius:6px;background:#2b2f36;padding:6px 10px;cursor:pointer}
+button:disabled,select:disabled{opacity:.4;cursor:default}.on{background:#ff7a1a;color:#fff;border-color:#ff7a1a}
+#url{width:366px;font:inherit;color:#fff}#stage{width:446px;margin:12px auto;border:1px solid #3a3f47;border-radius:8px;overflow:hidden;background:#24272d}
+#screen{width:444px;height:250px;background:#000}#screen video,#screen iframe{width:100%;height:100%;border:0}
+#clock{text-align:center;font-size:18px;font-weight:700;color:#fff;padding:6px}
+#ctl{padding:0 12px 10px}input[type=range]{accent-color:#ff7a1a}#seek{width:100%}
+section{margin:0 14px 12px;border:1px solid #3a3f47;border-radius:8px;background:#24272d}
+canvas{display:block;width:100%;height:118px}h2{font-size:10px;color:#9aa0a8;margin-bottom:8px;text-transform:uppercase}
+#tools{display:flex;gap:10px;margin:0 14px;padding-bottom:12px}#tools section{margin:0;padding:10px}
+meter{width:120px;display:block}
+</style>
+<div id="app">
+<header class="row"><span style="color:#ff7a1a;font-size:20px">▶</span><h1>TUBE-SYNC</h1><span data-i="sub"></span><span class="sp"></span>
+<span class="box">VST3</span><span class="box" style="color:#6edc96" id="synced"></span><button id="lang">PT / EN</button></header>
+<div id="urlbar" class="row" style="justify-content:center"><input id="url" class="box" data-p="paste"><button id="fetch" class="on" data-i="fetch"></button>
+<label class="box"><span data-i="file"></span><input id="file" type="file" accept="video/mp4" hidden></label><button id="prep" data-i="prep"></button></div>
+<div id="stage"><div id="screen"></div><div id="clock">00:00.00 / 1.1.00</div>
+<div id="ctl"><input id="seek" type="range" max="1000" value="0" disabled>
+<div class="row"><button id="mute" data-i="mute"></button>Vol<input id="vol" type="range" max="100" value="70" style="width:80px"><span class="sp"></span><span data-i="opac"></span><input id="opac" type="range" min="10" max="100" value="100" style="width:80px"></div></div></div>
+<section><div class="row" style="padding:8px 12px"><b data-i="tl"></b><button id="sync" class="on">ON</button><span id="status" style="color:#ffb26b"></span><span class="sp"></span><span data-i="hint"></span></div>
+<canvas id="tl" width="1044" height="118"></canvas>
+<div class="row" style="padding:10px;justify-content:center"><b data-i="off"></b><span id="offTxt"></span><button id="minus">−</button><input id="off" type="range" min="-60" max="60" step="0.01" value="0" style="width:220px"><button id="plus">+</button><label><input id="snap" type="checkbox"> <span data-i="snap"></span></label></div></section>
+<div id="tools"><section><h2 data-i="dl"></h2><button disabled data-i="ex"></button> <button disabled data-i="clip"></button> <button disabled data-i="stems"></button></section>
+<section><h2 data-i="align"></h2><button disabled data-i="beat"></button> <button id="tap" data-i="tap"></button> <button id="nl">‹</button> <span data-i="nudge"></span> <button id="nr">›</button></section>
+<section class="row"><div>L<meter id="ml" max="1"></meter>R<meter id="mr" max="1"></meter></div><div><h2 data-i="route"></h2><select disabled><option>Master (Windows)</option></select></div></section></div>
+</div>
+<script>
+const $=id=>document.getElementById(id), J=window.__JUCE__;
+const T={pt:{sub:'Vídeo e Referência',paste:'cole o link do YouTube...',fetch:'CARREGAR',file:'Abrir MP4',prep:'Preparar',mute:'Silenciar vídeo',opac:'Opacidade',tl:'SINCRONIA COM A DAW',hint:'2 cliques: marcador · botão direito: apagar',off:'DESLOC. DO VÍDEO',snap:'Encaixar na grade',dl:'Baixar e extrair (em breve)',ex:'Áudio p/ Playlist',clip:'Exportar trecho',stems:'Separar voz / música',align:'Alinhamento',beat:'Detectar batida',tap:'Marcar tempo',nudge:'Ajustar quadro',route:'Saída de áudio',synced:'SINCRONIZADO',wait:'Aguardando anúncio ou carregamento',bar:'Comp.',err:'Não foi possível tocar este vídeo',mark:'Nome do marcador'},
+en:{sub:'Video & Reference Companion',paste:'paste YouTube URL...',fetch:'FETCH',file:'Open MP4',prep:'Prepare',mute:'Mute Video Audio',opac:'Opacity',tl:'DAW TIMELINE SYNC',hint:'double-click: marker · right-click: delete',off:'VIDEO OFFSET',snap:'Snap to Grid',dl:'Download & Extract (soon)',ex:'Extract Audio to Playlist',clip:'Export Clip to DAW',stems:'Split Stems',align:'Alignment Tools',beat:'Detect Beat',tap:'Tap Tempo',nudge:'Nudge Frame',route:'Audio Output',synced:'SYNCED TO DAW',wait:'Waiting for ad or buffering',bar:'Bar',err:'This video cannot be played',mark:'Marker name'}};
+let S={lang:'pt',off:0,yt:'',marks:[]};
+try{const s=J&&J.initialisationData.state;Object.assign(S,JSON.parse(Array.isArray(s)?s[0]:s))}catch(e){}
+const save=()=>J&&J.backend.emitEvent('save',JSON.stringify(S)), t=k=>T[S.lang][k];
+function lang(){document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));$('url').placeholder=t('paste')}
+let D={playing:false,sec:0,ppq:0,bpm:128,num:4,den:4,l:0,r:0};
+if(J)J.backend.addEventListener('daw',d=>D=d);
+let P=null,thumbs=[],wave=[],sync=true,muted=false,prep=false;
+
+function local(file){
+  const v=document.createElement('video');v.src=URL.createObjectURL(file);v.playsInline=true;$('screen').replaceChildren(v);
+  P={yt:false,time:()=>v.currentTime,dur:()=>v.duration||0,play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),paused:()=>v.paused,seek:x=>v.currentTime=x,rate:r=>v.playbackRate=r,vol:x=>v.volume=x/100,mute:m=>v.muted=m,el:v};
+  S.yt='';thumbs=[];wave=[];P.vol($('vol').value);P.mute(muted);makeThumbs(v.src);makeWave(file);save();
+}
+async function makeThumbs(src){
+  const v=document.createElement('video'),out=thumbs;v.src=src;v.muted=true;v.preload='auto';
+  await new Promise(r=>v.onloadeddata=r);
+  for(let i=0;i<40;i++){const at=v.duration*i/40;await new Promise(r=>{v.onseeked=r;v.currentTime=at+.01});
+    const c=document.createElement('canvas');c.width=64;c.height=36;c.getContext('2d').drawImage(v,0,0,64,36);out.push({at,c})}
+}
+async function makeWave(file){
+  if(file.size>5e8)return;
+  try{const a=await new AudioContext().decodeAudioData(await file.arrayBuffer()),d=a.getChannelData(0),n=a.sampleRate/50|0;
+    for(let i=0;i<d.length;i+=n){let m=0;for(let j=i;j<i+n&&j<d.length;j+=8)m=Math.max(m,Math.abs(d[j]));wave.push(m)}}catch(e){}
+}
+function youtube(url){
+  const m=url.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);if(!m)return;
+  if(!window.YT||!YT.Player){window.onYouTubeIframeAPIReady=()=>youtube(url);
+    if(!$('ytapi')){const s=document.createElement('script');s.id='ytapi';s.src='https://www.youtube.com/iframe_api';document.head.append(s)}return}
+  const d=document.createElement('div');$('screen').replaceChildren(d);P=null;thumbs=[];wave=[];S.yt=url;save();
+  const y=new YT.Player(d,{width:444,height:250,videoId:m[1],playerVars:{playsinline:1,origin:location.origin},events:{
+    onError:()=>$('status').textContent=t('err'),
+    onReady:()=>{P={yt:true,time:()=>y.getCurrentTime(),dur:()=>y.getDuration(),play:()=>y.playVideo(),pause:()=>y.pauseVideo(),paused:()=>![1,3].includes(y.getPlayerState()),seek:x=>y.seekTo(x,true),rate:()=>{},vol:x=>y.setVolume(x),mute:v=>v?y.mute():y.unMute()};P.vol($('vol').value);P.mute(muted)}}});
+}
+
+// Sincronia: salta se o erro for grande; no MP4 corrige pequenos erros pela velocidade
+let last=-1,moved=0,stalled=false,seekAt=0,lead=0.15,measure=false;
+setInterval(()=>{
+  if(!P||prep||!sync)return;
+  const now=performance.now(),cur=P.time(),goal=D.sec+S.off;
+  if(cur!==last){moved=now;if(stalled){stalled=false;seekAt=0}last=cur}
+  if(!D.playing||goal<0||(P.dur()&&goal>P.dur())){
+    if(!P.paused())P.pause();
+    const x=Math.max(0,goal);if(Math.abs(cur-x)>.05&&now-seekAt>200){P.seek(x);seekAt=now}
+    stalled=false;moved=now;$('status').textContent='';return}
+  if(P.paused()){P.play();moved=now}
+  if(now-moved>400&&now-seekAt>1500)stalled=true;
+  $('status').textContent=stalled?t('wait'):'';
+  if(stalled)return;
+  const err=goal-cur;
+  if(measure&&now-seekAt>700){lead=Math.min(1.5,Math.max(0,lead+err*.5));measure=false}
+  if(Math.abs(err)>(P.yt?.25:.12)){if(now-seekAt>800){P.seek(goal+(P.yt?lead:.03));seekAt=now;measure=P.yt}}
+  else P.rate(1+Math.max(-.05,Math.min(.05,err*.5)));
+},100);
+
+const qpb=()=>D.num*4/D.den, spb=()=>60/D.bpm*qpb();
+function draw(){
+  const c=$('tl').getContext('2d'),W=1044,bw=W/5,bar=D.ppq/qpb(),first=Math.max(0,Math.floor(bar)-2),x=b=>(b-first)*bw, secAt=px=>D.sec+(first+px/bw-bar)*spb()+S.off;
+  c.clearRect(0,0,W,118);c.font='10px sans-serif';
+  c.fillStyle='#343a43';c.fillRect(0,28,W,66);
+  if(wave.length){c.fillStyle='#8b96a5';for(let px=0;px<W;px+=2){const h=(wave[secAt(px)*50|0]||0)*13;c.fillRect(px,80-h,1,h*2+1)}}
+  for(let i=0;i<5;i++){const X=i*bw;c.fillStyle='#9aa0a8';c.fillText(t('bar')+' '+(first+i+1),X+5,11);
+    for(let k=0;k<D.num;k++)c.fillRect(X+k*bw/D.num,k?20:2,1,k?7:25);
+    const s=secAt(X),th=thumbs.filter(q=>q.at<=s).pop();if(th&&s>=0)c.drawImage(th.c,X+3,31)}
+  S.marks.forEach(m=>{const X=x(m.bar);c.fillStyle='#ff7a1a';c.fillRect(X,28,1,70);c.fillRect(X,98,c.measureText(m.name).width+10,15);c.fillStyle='#201004';c.fillText(m.name,X+5,109)});
+  c.fillStyle='#ff7a1a';c.fillRect(x(bar),0,2,96);
+  const m=Math.floor(D.sec/60),beat=((D.ppq%qpb())*D.den/4|0)+1;
+  $('clock').textContent=String(m).padStart(2,'0')+':'+(D.sec%60).toFixed(2).padStart(5,'0')+' / '+(Math.floor(bar)+1)+'.'+beat;
+  $('offTxt').textContent=(S.off>=0?'+':'')+S.off.toFixed(2)+'s / '+(S.off/spb()).toFixed(2)+' '+t('bar');
+  $('off').value=S.off;$('synced').textContent=t('synced')+' ('+Math.round(D.bpm)+' BPM)';
+  $('ml').value=D.l;$('mr').value=D.r;if(P&&P.dur())$('seek').value=P.time()/P.dur()*1000;
+  requestAnimationFrame(draw);
+}
+const barAt=e=>{const r=$('tl').getBoundingClientRect(),b=Math.max(0,Math.floor(D.ppq/qpb())-2)+(e.clientX-r.left)/r.width*5,g=$('snap').checked?D.num:0;return g?Math.round(b*g)/g:b};
+$('tl').ondblclick=e=>{const bar=barAt(e),box=document.createElement('input');box.className='box';box.placeholder=t('mark');$('status').after(box);box.focus();
+  box.onkeydown=k=>{if(k.key==='Enter'){if(box.value)S.marks.push({bar,name:box.value.toUpperCase()});save();box.remove()}if(k.key==='Escape')box.remove()}};
+$('tl').oncontextmenu=e=>{e.preventDefault();const b=barAt(e);S.marks=S.marks.filter(m=>Math.abs(m.bar-b)>.2);save()};
+const setOff=v=>{if($('snap').checked)v=Math.round(v/(spb()/D.num))*spb()/D.num;S.off=v;seekAt=0;save()};
+$('off').oninput=e=>setOff(+e.target.value);
+const step=()=>$('snap').checked?spb()/D.num:.1;
+$('minus').onclick=()=>setOff(S.off-step());$('plus').onclick=()=>setOff(S.off+step());
+$('nl').onclick=()=>{S.off-=1/30;seekAt=0;save()};$('nr').onclick=()=>{S.off+=1/30;seekAt=0;save()};
+$('fetch').onclick=()=>youtube($('url').value);
+$('file').onchange=e=>e.target.files[0]&&local(e.target.files[0]);
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)local(f)};
+$('prep').onclick=()=>{if(!P||prep||D.playing)return;prep=true;P.mute(true);P.play();const a=P.time();
+  const i=setInterval(()=>{if(D.playing||P.time()>a+.3){clearInterval(i);P.pause();P.seek(Math.max(0,D.sec+S.off));P.mute(muted);prep=false}},100)};
+$('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);P&&P.mute(muted)};
+$('vol').oninput=e=>P&&P.vol(+e.target.value);
+$('opac').oninput=e=>{if(P&&!P.yt)P.el.style.opacity=e.target.value/100};
+$('sync').onclick=()=>{sync=!sync;$('sync').textContent=sync?'ON':'OFF';$('sync').classList.toggle('on',sync);if(!sync&&P)P.pause()};
+let taps=[];$('tap').onclick=()=>{const n=performance.now();taps=taps.filter(x=>n-x<3000).concat(n);if(taps.length>1)$('tap').textContent=Math.round(60000*(taps.length-1)/(n-taps[0]))+' BPM'};
+$('lang').onclick=()=>{S.lang=S.lang==='pt'?'en':'pt';lang();save()};
+lang();draw();if(S.yt){$('url').value=S.yt;youtube(S.yt)}
+</script></html>
